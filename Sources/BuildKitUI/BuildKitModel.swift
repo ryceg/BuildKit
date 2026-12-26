@@ -12,7 +12,10 @@ public struct BuildKitConfiguration: Sendable {
     /// When the installed copy stops opening; nil when the host does not know.
     public var expiresAt: Date?
 
-    public init(app: SelfBuiltApp, clientID: String, appSlug: String, expiresAt: Date?) {
+    /// Uses Nocturne's GitHub App, the one AID Doctor uses, unless given another. A client ID is public, not a secret.
+    public init(
+        app: SelfBuiltApp, clientID: String = "Iv23liRrZnlhxbzTZR9e", appSlug: String = "nocturne-aid-builder", expiresAt: Date?
+    ) {
         self.app = app
         self.clientID = clientID
         self.appSlug = appSlug
