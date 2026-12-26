@@ -1,0 +1,130 @@
+[
+ {
+  "cause": "GitHubAccountProblem",
+  "pattern": "recent account payments have failed|spending limit needs to be increased|repository invocation blocked"
+ },
+ {
+  "cause": "ForkOutOfDate",
+  "pattern": "The configuration '[^']*' is not supported"
+ },
+ {
+  "cause": "GitHubHadNoMac",
+  "pattern": "not acquired by Runner|repeatedly failed to be acquired|GitHub did not have a computer free to run"
+ },
+ {
+  "cause": "GitHubLostTheMac",
+  "pattern": "lost communication with the server|runner has received a shutdown signal|The hosted runner encountered an error"
+ },
+ {
+  "cause": "AppleAgreementNotAccepted",
+  "pattern": "license agreement has been accepted|Apple requires an agreement to be accepted|PLA Update available|[Rr]equired agreement|agreement (is )?missing or (has )?expired|Program License Agreement"
+ },
+ {
+  "cause": "AppleMembershipProblem",
+  "pattern": "membership (has )?expired|not a member of any team|[Yy]our account has expired|no longer has a valid membership|don't have access to this membership resource|does not have a program membership|not associated with an active membership"
+ },
+ {
+  "cause": "GitHubTokenProblem",
+  "pattern": "GH_PAT secret is unset or empty|Unable to connect to GitHub using the GH_PAT|GH_PAT secret is lacking|Bad credentials|Authentication failed for 'https://github\\.com|without `workflow` scope|refusing to allow a Personal Access Token to create or update workflow|Permission to \\S+ denied"
+ },
+ {
+  "cause": "GitHubTokenProblem",
+  "pattern": "could not read Username for 'https://github\\.com'|Error cloning certificates (git )?repo"
+ },
+ {
+  "cause": "GitHubTokenProblem",
+  "pattern": "unable to access 'https://github\\.com/[^']*/Match-Secrets[^']*': The requested URL returned error: 403"
+ },
+ {
+  "cause": "MatchSecretsRepositoryProblem",
+  "pattern": "Match-Secrets' repository|Match-Secrets repository was found, but it is public"
+ },
+ {
+  "cause": "MatchPasswordMissing",
+  "pattern": "The MATCH_PASSWORD secret is unset"
+ },
+ {
+  "cause": "MatchPasswordWrong",
+  "pattern": "Unable to decrypt the Match-Secrets|Invalid password passed via 'MATCH_PASSWORD'|Couldn't decrypt the repo|bad decrypt"
+ },
+ {
+  "cause": "AppleSecretProblem",
+  "pattern": "The TEAMID secret is (unset|set but)"
+ },
+ {
+  "cause": "AppleSecretProblem",
+  "pattern": "The FASTLANE_KEY_ID secret is (unset|set but)"
+ },
+ {
+  "cause": "AppleSecretProblem",
+  "pattern": "The FASTLANE_ISSUER_ID secret is (unset|set but)"
+ },
+ {
+  "cause": "AppleSecretProblem",
+  "pattern": "The FASTLANE_KEY secret is (unset|set but)|invalid curve name|PEM routines:get_name:no start line"
+ },
+ {
+  "cause": "AppleSecretProblem",
+  "pattern": "Authentication credentials are missing or invalid"
+ },
+ {
+  "cause": "TooManyCertificates",
+  "pattern": "reached the maximum number of available [Dd]istribution certificates"
+ },
+ {
+  "cause": "DuplicateProfiles",
+  "pattern": "[Mm]ultiple profiles found with the name"
+ },
+ {
+  "cause": "CertificateExpired",
+  "pattern": "No valid distribution certificate found\\. Automated renewal|Your certificate '[^']*\\.cer' is not valid|Signing certificate is invalid\\. Signing certificate|No code signing identity found and cannot create a new one"
+ },
+ {
+  "cause": "SavedCertificateUnusable",
+  "pattern": "Certificate '[^']*' \\(stored in your storage\\) is not available on the Developer Portal"
+ },
+ {
+  "cause": "AppNotInAppStoreConnect",
+  "pattern": "Could not find an app on App Store Connect"
+ },
+ {
+  "cause": "IdentifiersNotSetUp",
+  "pattern": "LoopFollow\\S* Notification Service identifier is not set up yet|Apple Watch app identifiers are not set up yet"
+ },
+ {
+  "cause": "AppGroupNotAssigned",
+  "pattern": "Assign the \\S+ App Group .* to these identifiers|Provisioning profile .{1,200} (doesn't support the App Groups capability|doesn't include the App Groups capability|doesn't support the group\\.\\S+ App Group|doesn't match the entitlements file's value for the com\\.apple\\.security\\.application-groups|doesn't include the com\\.apple\\.security\\.application-groups)"
+ },
+ {
+  "cause": "TimeSensitiveNotificationsMissing",
+  "pattern": "Provisioning profile .{1,200} doesn't (include the com\\.apple\\.developer\\.usernotifications\\.time-sensitive|(include|support) the Time Sensitive Notifications capability)"
+ },
+ {
+  "cause": "ProfilesOutOfDate",
+  "pattern": "No matching provisioning profiles found and cannot create a new one because you enabled `readonly`|was not installed by match|No profile for team '[^']*' matching|Couldn't find bundle identifier|Provisioning profile .{1,200} doesn't (support|include|match)|requires a provisioning profile"
+ },
+ {
+  "cause": "UploadRefused",
+  "pattern": "bundle version must be higher|has already been used|Redundant Binary Upload|ENTITY_ERROR\\.RELATIONSHIP\\.INVALID\\.INVALID_STATE"
+ },
+ {
+  "cause": "TemporaryServiceProblem",
+  "pattern": "An unexpected error occurred on the server side|received status code 50\\d|did not receive a response|The request timed out|Internet connection appears to be offline|Failed to open TCP connection to api\\.appstoreconnect|Could not install WWDR certificate|Could not resolve package dependencies|Could not reach host index\\.rubygems\\.org|has used up its hourly GitHub API allowance|GitHub is temporarily limiting requests made with the GH_PAT secret|Unable to reach GitHub to check the GH_PAT secret"
+ },
+ {
+  "cause": "WorkflowEditsClash",
+  "pattern": "CONFLICT \\(content\\): Merge conflict in \\.github/workflows/"
+ },
+ {
+  "cause": "ForkCannotUpdate",
+  "pattern": "CONFLICT \\((content|submodule|modify/delete)\\)|Failed to merge in the changes|refusing to merge unrelated histories|non-fast-forward|Updates were rejected because|Could not push changes to target repo|New commits could not be pulled"
+ },
+ {
+  "cause": "ForkOutOfDate",
+  "pattern": "clone of '[^']*' into submodule path '[^']*' failed|repository '[^']*' not found|unable to access 'https://github\\.com/|Unable to find a destination matching the provided destination specifier|iOS [\\d.]+ is not installed|is not installed on this runner|xcode-select: error"
+ },
+ {
+  "cause": "CodeCouldNotBeBuilt",
+  "pattern": "Nanaimo::Reader::ParseError|Array missing ',' in between objects|Dictionary missing ';' after key-value pair|Found additional characters after parsing the root plist object|Invalid Info\\.plist value|[Cc]ustomization '[^']*' could not be applied|patch does not apply|error: patch failed|Failed to apply|could not build fake ancestor|information is lacking or useless|Build input files? cannot be found|unable to resolve module dependency|\\.swift:\\d+:\\d+: error:"
+ }
+]
