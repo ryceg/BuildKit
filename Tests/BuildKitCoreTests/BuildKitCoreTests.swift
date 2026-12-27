@@ -122,6 +122,26 @@ final class SessionTests: XCTestCase {
         await assertThrows(.signInExpired) { try await session.waitForSignIn(code) }
     }
 
+    func testCancellingSignsNobodyIn() async throws {
+        let store = MemoryStore()
+        let session = session(store)
+        let code = try await code(session)
+        github.on(token, .init(body: #"{"access_token":"a1","refresh_token":"r1","expires_in":28800}"#))
+        let waiting = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await session.waitForSignIn(code)
+        }
+        do { try await waiting.value; XCTFail("signed in") } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+        XCTAssertNil(store.load())
+    }
+
+    func testAnAbsurdWaitDoesNotStopTheApp() async throws {
+        let session = session(MemoryStore())
+        github.on("POST github.com/login/device/code", .init(body: #"{"device_code":"d","user_code":"AB-12","interval":1e12}"#))
+        let code = try await session.requestCode()
+        XCTAssertEqual(code.interval, 300)
+    }
+
     private func oldTokens() -> MemoryStore {
         MemoryStore(GitHubTokens(accessToken: "old", refreshToken: "r1", expiresAt: clock.now.addingTimeInterval(60)))
     }
@@ -163,6 +183,7 @@ final class BuildTests: XCTestCase {
     private let api = "api.github.com"
     private var dispatch: String { "POST \(api)/repos/someone/Trio/actions/workflows/build_trio.yml/dispatches" }
     private var runs: String { "GET \(api)/repos/someone/Trio/actions/runs" }
+    private var latest: String { "GET \(api)/repos/someone/Trio/actions/workflows/build_trio.yml/runs" }
     private var forced: String { "GET \(api)/repos/someone/Trio/actions/variables/FORCE_NUKE_CERTS" }
 
     private func repo(_ full: String, fork: Bool = true, parent: String? = nil, owner: String = "User") -> String {
@@ -174,7 +195,7 @@ final class BuildTests: XCTestCase {
         "{\"workflow_runs\":[{\"id\":7,\"status\":\"\(status)\",\"conclusion\":null,\"created_at\":\"2027-01-01T00:00:00Z\",\"html_url\":\"https://github.com/x\",\"path\":\".github/workflows/\(file)\"}]}"
     }
 
-    private func kit() -> BuildKit {
+    private func kit(starts: StartLog = StartLog()) -> BuildKit {
         let none = #"{"workflow_runs":[]}"#
         github.on("GET \(api)/user/installations", .init(body: #"{"installations":[{"id":1}]}"#))
         github.on("GET \(api)/user/installations/1/repositories", .init(body: "{\"repositories\":[\(repo("someone/LoopFollow")),\(repo("someone/Trio")),\(repo("someone/notes", fork: false))]}"))
@@ -186,7 +207,7 @@ final class BuildTests: XCTestCase {
         github.on(dispatch, .init(status: 204, body: ""))
         let clock = clock
         return BuildKit(app: .trio, clientID: "Iv-made-up", store: MemoryStore(GitHubTokens(accessToken: "t", refreshToken: nil, expiresAt: nil)),
-                        transport: github, now: { clock.now })
+                        transport: github, now: { clock.now }, starts: starts)
     }
 
     func testFindsOnlyForksOfTheApp() async throws {
@@ -217,19 +238,69 @@ final class BuildTests: XCTestCase {
     }
 
     func testAsksBeforeCertificatesAreCancelled() async throws {
-        for answer in [FakeGitHub.Answer(body: #"{"value":"TRUE"}"#), .init(status: 403)] {
+        let enabled = "GET \(api)/repos/someone/Trio/actions/variables/ENABLE_NUKE_CERTS"
+        let on = FakeGitHub.Answer(body: #"{"value":"TRUE"}"#)
+        for (variable, answer, risk) in [
+            (forced, on, CertificateRisk.everyBuild), (enabled, on, .onceExpired), (enabled, .init(status: 403), .unknown),
+        ] {
             let kit = kit()
-            github.on(forced, answer)
+            github.on(forced, .init(status: 404))
+            github.on(variable, answer)
             let first = try await kit.startBuild(in: fork)
-            XCTAssertEqual(first, .needsCertificateAgreement)
+            XCTAssertEqual(first, .needsCertificateAgreement(risk))
             let agreed = try await kit.startBuild(in: fork, certificatesMayBeCancelled: true)
             XCTAssertEqual(agreed, .started)
         }
         let kit = kit()
         github.on(forced, .init(status: 404))
+        github.on(enabled, .init(status: 404))
         github.on("GET \(api)/repos/someone/Trio", .init(body: repo("someone/Trio", parent: "nightscout/Trio", owner: "Organization")))
         let organisation = try await kit.startBuild(in: fork)
-        XCTAssertEqual(organisation, .needsCertificateAgreement)
+        XCTAssertEqual(organisation, .needsCertificateAgreement(.unknown))
+    }
+
+    func testAnotherScreenDoesNotStartItTwice() async throws {
+        let starts = StartLog()
+        let first = try await kit(starts: starts).startBuild(in: fork)
+        let second = try await kit(starts: starts).startBuild(in: RepositoryName("Someone/trio")!)
+        XCTAssertEqual([first, second], [.started, .justStarted])
+        clock.advance(61)
+        let later = try await kit(starts: starts).startBuild(in: fork)
+        XCTAssertEqual(later, .started)
+    }
+
+    func testOneStillBeingCheckedCountsHoweverLongItTakes() {
+        let starts = StartLog()
+        XCTAssertTrue(starts.begin(fork, at: clock.now, within: 60))
+        XCTAssertFalse(starts.begin(fork, at: clock.now.addingTimeInterval(600), within: 60))
+        starts.end(fork, asked: nil)
+        XCTAssertTrue(starts.begin(fork, at: clock.now, within: 60))
+    }
+
+    func testOtherPeoplesAndUnreadableRepositoriesDoNotHoldItUp() async throws {
+        let kit = kit()
+        github.on("GET \(api)/user/installations/1/repositories", .init(body: "{\"repositories\":[\(repo("friend/Trio")),\(repo("someone/LoopFollow"))]}"))
+        github.on("GET \(api)/repos/friend/Trio/actions/runs", .init(body: run("in_progress", file: "build_trio.yml")))
+        github.on("GET \(api)/repos/someone/LoopFollow/actions/runs", .init(status: 403))
+        let result = try await kit.startBuild(in: fork)
+        XCTAssertEqual(result, .started)
+    }
+
+    func testLooksPastRunsWithNothingToBuild() async throws {
+        let kit = kit()
+        func one(_ id: Int, _ conclusion: String) -> String {
+            "{\"id\":\(id),\"status\":\"completed\",\"conclusion\":\"\(conclusion)\",\"created_at\":\"2027-01-01T00:00:00Z\",\"html_url\":\"https://github.com/x\"}"
+        }
+        let checked = #"{"jobs":[{"id":1,"name":"Check status","conclusion":"success","steps":[{"name":"Checkout","conclusion":"success"}]}]}"#
+        github.on(latest, .init(body: "{\"workflow_runs\":[\(one(9, "success")),\(one(8, "failure"))]}"))
+        github.on("GET \(api)/repos/someone/Trio/actions/runs/9/jobs", .init(body: checked))
+        github.on("GET \(api)/repos/someone/Trio/actions/runs/8/jobs", .init(body: #"{"jobs":[]}"#))
+        let failed = try await kit.latestBuild(in: fork)
+        XCTAssertEqual(failed?.run.id, 8)
+        github.on(latest, .init(body: "{\"workflow_runs\":[\(one(9, "success"))]}"))
+        let nothing = try await kit.latestBuild(in: fork)
+        XCTAssertEqual(nothing?.run.id, 9)
+        XCTAssertEqual(nothing?.outcome, .nothingToBuild)
     }
 
     func testALostAnswerIsNotAskedAgain() async throws {
@@ -251,19 +322,18 @@ final class BuildTests: XCTestCase {
 
     func testTheTokenStaysAtGitHub() async throws {
         let kit = kit()
-        let latest = "GET \(api)/repos/someone/Trio/actions/workflows/build_trio.yml/runs"
         github.on(latest, .init(status: 302, headers: ["Location": "https://evil.example/x"]))
         await assertThrows(.unavailable) { try await kit.latestBuild(in: self.fork) }
         github.on(latest, .init(status: 301, headers: ["Location": "https://api.github.com/repositories/9/runs"]))
         github.on("GET \(api)/repositories/9/runs", .init(body: run("completed", file: "build_trio.yml")))
+        github.on("GET \(api)/repos/someone/Trio/actions/runs/7/jobs", .init(body: #"{"jobs":[]}"#))
         let build = try await kit.latestBuild(in: fork)
-        XCTAssertEqual(build?.id, 7)
+        XCTAssertEqual(build?.run.id, 7)
         XCTAssertTrue(github.requests.allSatisfy { $0.url?.host == api })
     }
 
     func testSaysWhyGitHubDidNotAnswer() async throws {
         let kit = kit()
-        let latest = "GET \(api)/repos/someone/Trio/actions/workflows/build_trio.yml/runs"
         for (answer, expected) in [
             (FakeGitHub.Answer(status: 401), BuildKitError.notSignedIn), (.init(status: 403), .notAllowed),
             (.init(status: 403, headers: ["x-ratelimit-remaining": "0"]), .busy), (.init(status: 429), .busy), (.init(status: 502), .unavailable),
@@ -282,8 +352,7 @@ final class FailureTests: XCTestCase {
 
     func testEveryRuleWorksHereAndHasWordsForEveryApp() throws {
         struct Rule: Decodable { let cause: String; let pattern: String }
-        let url = try XCTUnwrap(FailureReader.rulesFile)
-        let exported = try JSONDecoder().decode([Rule].self, from: Data(contentsOf: url))
+        let exported = try JSONDecoder().decode([Rule].self, from: Data(FailureData.rules.utf8))
         XCTAssertGreaterThan(exported.count, 30)
         XCTAssertEqual(FailureReader.shared.ruleCount, exported.count)
         let used = Set(exported.map(\.cause)).union(["GitHubLostTheMac", "UploadedThenFailed", "RanOutOfTime", "Unrecognised"])
@@ -298,6 +367,15 @@ final class FailureTests: XCTestCase {
         XCTAssertEqual(reader.cause(of: "The GH_PAT secret is unset or empty. Set it and try again."), "GitHubTokenProblem")
         XCTAssertEqual(reader.cause(of: "The FASTLANE_KEY secret is unset"), "AppleSecretProblem")
         XCTAssertNil(reader.cause(of: "Process completed with exit code 1."))
+    }
+
+    func testTheEarlierRuleGoesFirstWhenACauseHasSeveral() throws {
+        let found = try outcome("failure", """
+        [{"id":1,"name":"Build","conclusion":"failure","runner_id":4,"annotations":[
+        {"annotation_level":"failure","message":"unable to access 'https://github.com/someone/x'"},
+        {"annotation_level":"failure","message":"The Program License Agreement has been updated"}]}]
+        """)
+        XCTAssertEqual(found, .failed(FailureReader.shared.explanation(of: "AppleAgreementNotAccepted", app: "Trio"), startingAgainMayHelp: false))
     }
 
     func testNoMacByItsShape() throws {

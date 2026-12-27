@@ -68,7 +68,6 @@ struct FailureReader: Sendable {
     private struct Rule: Decodable { let cause: String; let pattern: String }
 
     static let shared = FailureReader()
-    static var rulesFile: URL? { Bundle.module.url(forResource: "failure-rules", withExtension: "json") }
 
     private let rules: [(cause: String, pattern: NSRegularExpression)]
     private let copy: [String: [String: FailureExplanation]]
@@ -84,32 +83,36 @@ struct FailureReader: Sendable {
     private static let longestMessage = 2000
 
     init() {
-        // A missing or broken file must not stop the host app: failures are then unexplained.
-        func read<T: Decodable>(_ name: String) -> T? {
-            Bundle.module.url(forResource: name, withExtension: "json")
-                .flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(T.self, from: $0) }
-        }
-        rules = (read("failure-rules") as [Rule]? ?? []).compactMap { rule in
+        // Kept in the code rather than in a resource bundle: SwiftPM stops the whole app when a bundle is missing.
+        func read<T: Decodable>(_ json: String) -> T? { try? JSONDecoder().decode(T.self, from: Data(json.utf8)) }
+        rules = (read(FailureData.rules) as [Rule]? ?? []).compactMap { rule in
             (try? NSRegularExpression(pattern: rule.pattern)).map { (rule.cause, $0) }
         }
-        copy = read("failure-copy") ?? [:]
+        copy = read(FailureData.copy) ?? [:]
     }
 
     var ruleCount: Int { rules.count }
 
     func explanation(of cause: String, app: String) -> FailureExplanation? { copy[app]?[cause] }
 
-    func cause(of message: String) -> String? {
+    func cause(of message: String) -> String? { rule(for: message).map { rules[$0].cause } }
+
+    /// The first rule that fits. One cause may have several, and an earlier rule goes before a later one.
+    private func rule(for message: String) -> Int? {
         let text = String(message.prefix(Self.longestMessage))
         let range = NSRange(text.startIndex..., in: text)
-        return rules.first { $0.pattern.firstMatch(in: text, range: range) != nil }?.cause
+        return rules.firstIndex { $0.pattern.firstMatch(in: text, range: range) != nil }
     }
 
     func outcome(conclusion: String?, jobs: [JobEvidence], app: String) -> BuildOutcome {
         func failure(_ cause: String) -> BuildOutcome {
             .failed(explanation(of: cause, app: app), startingAgainMayHelp: Self.notThePersons.contains(cause))
         }
-        if conclusion == "success" { return .succeeded }
+        if conclusion == "success" {
+            // A run that found nothing to build can end well too, having sent nothing to Apple.
+            let ran = jobs.contains { $0.succeeded(Self.uploadStep) } || !jobs.contains { $0.steps?.isEmpty == false }
+            return ran ? .succeeded : .nothingToBuild
+        }
         if conclusion == "startup_failure" { return failure("ForkOutOfDate") }
         if jobs.contains(where: { $0.failed && $0.succeeded(Self.uploadStep) }) {
             return .uploadedThenFailed(explanation(of: "UploadedThenFailed", app: app))
@@ -119,11 +122,11 @@ struct FailureReader: Sendable {
         if all.contains(where: { $0.contains("canceled by @github-actions") }) { return .nothingToBuild }
         if !jobs.contains(where: \.hasFailedStep), all.contains(where: { $0.contains("The run was canceled by @") }) { return .cancelled }
 
-        let causes = Set(jobs.filter { $0.failed || $0.conclusion == "cancelled" }.flatMap { job in
-            (job.annotations ?? []).filter { $0.annotationLevel == "failure" }.compactMap { $0.message.flatMap(cause) }
-                .filter { !(job.succeeded(Self.repairStep) && Self.repairable.contains($0)) }
-        })
-        if let first = rules.first(where: { causes.contains($0.cause) }) { return failure(first.cause) }
+        let found = jobs.filter { $0.failed || $0.conclusion == "cancelled" }.flatMap { job in
+            (job.annotations ?? []).filter { $0.annotationLevel == "failure" }.compactMap { $0.message.flatMap(rule) }
+                .filter { !(job.succeeded(Self.repairStep) && Self.repairable.contains(rules[$0].cause)) }
+        }
+        if let first = found.min() { return failure(rules[first].cause) }
 
         // GitHub gives up on a job that found no Mac after about 15 minutes, and says so only by its shape.
         if jobs.contains(where: {

@@ -41,6 +41,9 @@ public actor GitHubSession {
         self.sleep = sleep
     }
 
+    /// A wait is turned into whole nanoseconds, which stops the app when it does not fit.
+    private static func clamped(_ interval: TimeInterval) -> TimeInterval { min(max(interval, 1), 300) }
+
     public func isSignedIn() throws -> Bool { try store.load() != nil }
 
     public func signOut() throws {
@@ -57,7 +60,7 @@ public actor GitHubSession {
         }
         return DeviceCode(
             userCode: user, expiresAt: now().addingTimeInterval(answer.expiresIn ?? 900),
-            deviceCode: device, interval: max(answer.interval ?? 5, 1))
+            deviceCode: device, interval: Self.clamped(answer.interval ?? 5))
     }
 
     /// Waits until the person has entered the code. Cancel the task to stop waiting.
@@ -75,6 +78,8 @@ public actor GitHubSession {
                 // The person is in the browser, so iOS may have cut the app's connection.
                 continue
             }
+            // Someone who pressed Cancel is not signed in by an answer already on its way.
+            try Task.checkCancellation()
             if let tokens = tokens(from: answer) {
                 generation += 1
                 renewing = nil
@@ -83,7 +88,7 @@ public actor GitHubSession {
             }
             switch answer.error {
             case "authorization_pending", nil: break
-            case "slow_down": interval = max(answer.interval ?? 0, interval + 5)
+            case "slow_down": interval = Self.clamped(max(answer.interval ?? 0, interval + 5))
             case "expired_token": throw BuildKitError.signInExpired
             case "access_denied": throw BuildKitError.signInDeclined
             default: throw BuildKitError.signInUnavailable

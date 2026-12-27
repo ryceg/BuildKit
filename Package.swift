@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "BuildKitUI", targets: ["BuildKitUI"]),
     ],
     targets: [
-        .target(name: "BuildKitCore", resources: [.process("Resources")], swiftSettings: strict),
+        .target(name: "BuildKitCore", swiftSettings: strict),
         .target(name: "BuildKitUI", dependencies: ["BuildKitCore"], swiftSettings: strict),
         .testTarget(name: "BuildKitCoreTests", dependencies: ["BuildKitCore"]),
         .testTarget(name: "BuildKitUITests", dependencies: ["BuildKitUI"]),

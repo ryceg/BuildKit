@@ -1,6 +1,8 @@
 name: Check
 on:
   push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,23 +12,21 @@ jobs:
     container: swift:6.2-jammy
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - run: swift test
   mac:
-    # By hand only: a Mac's minutes count ten times over in a private repository.
-    if: github.event_name == 'workflow_dispatch'
     needs: linux
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Compile for iPhone
         run: xcodebuild build -scheme BuildKit-Package -destination 'generic/platform=iOS' -derivedDataPath .build/xcode CODE_SIGNING_ALLOWED=NO -quiet
       - name: Test and draw the screens
         run: |
           mkdir -p screens
           SCREENS_DIR="$PWD/screens" swift test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: screens

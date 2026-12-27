@@ -1,4 +1,5 @@
 """Exports AID Doctor's failure rules and wording for BuildKit. Run it again when they change; never edit its output.
+It reads Nocturne's own service, which is not public, so only its maintainers can run it.
 
 Usage: python Scripts/export-failures.py <nocturne-cloud checkout>
 """
@@ -16,7 +17,15 @@ copy = json.loads((billing / "OsaidBuilds/failure-copy.json").read_text(encoding
 for app, causes in copy.items():
     if missing := {r["cause"] for r in rules} - causes.keys():
         sys.exit(f"{app} has no wording for {missing}")
-out = pathlib.Path(__file__).parent.parent / "Sources/BuildKitCore/Resources"
-for name, value in (("failure-rules.json", rules), ("failure-copy.json", copy)):
-    (out / name).write_text(json.dumps(value, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+def literal(value):
+    text = json.dumps(value, ensure_ascii=False, indent=1)
+    if '"""##' in text or "\\##" in text:
+        sys.exit("The text would end the Swift literal it is kept in.")
+    return f'##"""\n{text}\n"""##'
+
+
+out = pathlib.Path(__file__).parent.parent / "Sources/BuildKitCore/FailureData.swift"
+out.write_text(
+    "// Written by Scripts/export-failures.py: do not edit.\nenum FailureData {\n"
+    f"static let rules = {literal(rules)}\n\nstatic let copy = {literal(copy)}\n}}\n", encoding="utf-8", newline="\n")
 print(f"{len(rules)} rules, {len(copy)} apps")

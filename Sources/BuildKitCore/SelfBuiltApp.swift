@@ -1,7 +1,7 @@
 import Foundation
 
 /// An app people build for themselves in their own fork, and how its builds are found and started.
-public struct SelfBuiltApp: Sendable, Equatable {
+public struct SelfBuiltApp: Sendable, Hashable {
     /// The app as its users call it.
     public let name: String
     /// The repository people fork.

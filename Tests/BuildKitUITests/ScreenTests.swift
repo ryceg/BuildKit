@@ -33,8 +33,8 @@ final class ScreenTests: XCTestCase {
         ]
         for (name, phase, days) in screens {
             let model = BuildKitModel(
-                configuration: .init(app: .trio, clientID: "Iv-made-up", appSlug: "made-up", expiresAt: now.addingTimeInterval(days * 86400)),
-                store: NoStore(), phase: phase)
+                configuration: .init(app: .trio, installedBranch: "main", expiresAt: now.addingTimeInterval(days * 86400)),
+                kit: BuildKit(app: .trio, clientID: "Iv-made-up", store: NoStore()), phase: phase)
             let renderer = ImageRenderer(content: BuildKitContent(model: model, now: now).padding().frame(width: 390).background(Color.white)
                 .environment(\.colorScheme, .light))
             renderer.scale = 2

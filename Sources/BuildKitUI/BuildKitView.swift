@@ -23,6 +23,7 @@ struct BuildKitContent: View {
     @Environment(\.openURL) private var openURL
 
     private var app: String { model.configuration.app.name }
+    private var branch: String { model.configuration.app.branch }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -33,11 +34,29 @@ struct BuildKitContent: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .alert("This may cancel your Apple certificates", isPresented: $model.asksAboutCertificates) {
+        .alert("Build the \(branch) version?", isPresented: $model.asksAboutBranch) {
+            Button("Cancel", role: .cancel) {}
+            Button("Build \(branch)") { Task { await model.startBuild() } }
+        } message: {
+            Text("We cannot tell which version of \(app) you have now. If it is not \(branch), this build will replace it with a different one.")
+        }
+        .alert(
+            "This may cancel your Apple certificates",
+            isPresented: Binding(get: { model.asksAboutCertificates != nil }, set: { if !$0 { model.asksAboutCertificates = nil } }),
+            presenting: model.asksAboutCertificates
+        ) { _ in
             Button("Cancel", role: .cancel) {}
             Button("Build anyway", role: .destructive) { Task { await model.startBuild(certificatesMayBeCancelled: true) } }
-        } message: {
-            Text("Your fork may be set to replace every certificate on each build. Your other apps would need new certificates before their next build.")
+        } message: { risk in
+            Text("\(words(for: risk)) Your other apps would then need new certificates before their next build.")
+        }
+    }
+
+    private func words(for risk: CertificateRisk) -> String {
+        switch risk {
+        case .everyBuild: return "Your fork is set to replace every certificate on each build."
+        case .onceExpired: return "Your fork is set to replace every certificate once yours has expired."
+        case .unknown: return "We could not read whether your fork is set to replace every certificate."
         }
     }
 
@@ -72,6 +91,10 @@ struct BuildKitContent: View {
             Button("Cancel") { model.cancelSignIn() }
         case .notConnected:
             Text("We found no fork of \(app) that is connected. Connect yours on GitHub, then check again.")
+            if model.configuration.usesNocturne {
+                Text("This connects Nocturne's GitHub app. Nocturne can then see and start your builds, and add or replace your secrets and variables. It cannot read your secrets.")
+                    .font(.footnote).foregroundColor(.secondary)
+            }
             Button("Connect my fork") { openURL(model.configuration.installPage) }.buttonStyle(.borderedProminent)
             Button("Check again") { Task { await model.refresh() } }
             signOut
@@ -102,7 +125,9 @@ struct BuildKitContent: View {
                 Text("No build has been made in \(repository.description) yet.")
             }
         }
-        Button("Start a new build") { Task { await model.startBuild() } }
+        Text("A new build is made from the \(branch) branch of \(repository.description).")
+            .font(.footnote).foregroundColor(.secondary)
+        Button("Start a new build") { Task { await model.startPressed() } }
             .buttonStyle(.borderedProminent)
             .disabled(model.isWorking || run?.isGoing == true)
         Button("Check again") { Task { model.notice = nil; await model.refresh() } }

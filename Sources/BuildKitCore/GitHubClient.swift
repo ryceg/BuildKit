@@ -21,7 +21,8 @@ struct GitHubClient: Sendable {
     }
 
     private func send(_ method: String, _ path: String, body: Data?) async throws -> Data {
-        var url = URL(string: "https://\(Self.host)/\(path)")!
+        // The host app names the workflow file, which may not fit in an address.
+        guard var url = URL(string: "https://\(Self.host)/\(path)") else { throw BuildKitError.notFound }
         let token = try await session.accessToken()
         for _ in 0 ..< 2 {
             var request = URLRequest(url: url)
